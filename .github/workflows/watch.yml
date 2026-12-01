@@ -1,0 +1,40 @@
+name: usdc-watch
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Send a test=true webhook"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: usdc-watch
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: seen-${{ github.run_id }}
+          restore-keys: seen-
+      - name: check
+        env:
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+        run: |
+          if [ "${{ inputs.test }}" = "true" ]; then python3 check.py --test; else python3 check.py; fi
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('state/seen.txt') != ''
+        with:
+          path: state
+          key: seen-${{ github.run_id }}
+      - name: keepalive (GitHub pauses schedules after 60 idle days)
+        if: github.event_name == 'schedule'
+        run: |
+          last=$(git log -1 --format=%ct); now=$(date +%s)
+          if [ $((now-last)) -gt 3888000 ]; then git config user.name usdc-watch; git config user.email usdc-watch@users.noreply.github.com; git commit --allow-empty -m keepalive && git push; fi
